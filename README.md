@@ -40,7 +40,41 @@ You will be prompted in the terminal to approve or reject the generated PPT outl
 ## Architecture
 
 - **OpenRouter LLM** (`src/openrouter_llm.js`): 自定义 LLM 实现，支持 OpenRouter API
-- **Sequential Agents**: 三个顺序执行的 agent
-  1. `ppt_generator`: 生成 PPT 大纲
-  2. `human_approval`: 人工审批
-  3. `finalizer`: 最终确认# adk-ai-ppt-hitl
+- **Sequential Agents**: 三个顺序执行的 agent，使用结构化数据传递
+  1. `ppt_generator`: 生成 PPT 大纲，结果存储到 `session.state.ppt_outline`
+  2. `human_approval`: 人工审批，收集用户反馈，结果存储到 `session.state.approval_result`
+  3. `finalizer`: 基于结构化审批数据做出最终决策
+
+## Workflow Features
+
+### 结构化审批流程
+
+审批结果包含完整的结构化数据：
+
+```javascript
+{
+  approved: true/false,           // 布尔值：是否批准
+  decision: "approved/rejected",  // 字符串：决策类型
+  user_feedback: "...",           // 字符串：用户反馈/意见
+  timestamp: "2024-..."           // ISO 时间戳
+}
+```
+
+### 用户交互
+
+- 批准时可提供反馈意见
+- 拒绝时需要说明原因
+- 所有数据结构化存储，便于后续处理
+
+### 程序化访问
+
+可以直接从 `session.state` 访问结构化数据进行逻辑判断：
+
+```javascript
+const approvalResult = session.state.approval_result;
+if (approvalResult.approved) {
+  // 处理批准逻辑
+} else {
+  // 处理拒绝逻辑，包含 user_feedback
+}
+```# adk-ai-ppt-hitl

@@ -90,15 +90,29 @@ const humanApprovalTool = new FunctionTool({
       
       if (answer.toLowerCase() === 'y') {
         console.log('✅ Outline approved!');
+        
+        // 询问是否有补充意见
+        const feedback = readlineSync.question('💬 Any feedback or comments? (press Enter to skip): ');
+        console.log('');
+        
         return { 
           approved: true,
-          message: 'User approved the outline'
+          decision: 'approved',
+          user_feedback: feedback.trim() || 'No additional feedback',
+          timestamp: new Date().toISOString()
         };
       } else {
         console.log('❌ Outline rejected.');
+        
+        // 询问拒绝原因
+        const reason = readlineSync.question('💬 Why was it rejected? Please provide your feedback: ');
+        console.log('');
+        
         return { 
           approved: false,
-          message: 'User rejected the outline'
+          decision: 'rejected',
+          user_feedback: reason.trim() || 'No reason provided',
+          timestamp: new Date().toISOString()
         };
       }
     } catch (error) {
@@ -144,25 +158,48 @@ const approvalAgent = new LlmAgent({
 CRITICAL: You MUST call the human_approval tool - this is mandatory!
 
 Look at the conversation history to find the PPT outline that was just generated.
-Create a clear summary of that outline.
+Create a clear, well-formatted summary of that outline.
 Then call the human_approval tool with that summary.
+
+After calling the tool, you will receive a structured response with:
+- approved: boolean
+- decision: string
+- user_feedback: string
+- timestamp: string
+
+Briefly acknowledge the result and thank the user. The response will be stored in session state for the next agent.
 
 Do NOT skip this step or respond without calling the tool.`
 });
 
 /**
- * Agent 3: Finalizer
+ * Agent 3: Finalizer - 基于结构化数据的逻辑处理
  */
 const finalizeAgent = new LlmAgent({
   name: 'finalizer',
   model: openRouterLlm,
-  instruction: `You are the finalizer.
+  instruction: `You are the finalizer agent.
 
-Look at the conversation history to see if the user approved or rejected the outline.
-- If approved: Congratulate and confirm completion
-- If rejected: Acknowledge the rejection and suggest what could be done next
+IMPORTANT: Read the approval_result from session state. It contains structured data:
+- approved: boolean (true/false)
+- decision: string ("approved" or "rejected")
+- user_feedback: string (user's comments/feedback)
+- timestamp: string (when the decision was made)
 
-Keep your response brief and friendly.`
+Based on the "approved" field:
+- If approved === true:
+  * Congratulate the user
+  * Acknowledge their feedback if provided
+  * Confirm the outline is ready to proceed
+  * Suggest next steps (creating slides, setting timeline, etc.)
+
+- If approved === false:
+  * Acknowledge the rejection
+  * Summarize the user's feedback/concerns
+  * Suggest concrete improvements based on their feedback
+  * Offer to generate a revised outline
+
+Keep your response concise, professional, and action-oriented.`
 });
 
 /**
@@ -190,7 +227,7 @@ async function main() {
   const sessionId = 'session1';
   
   // 创建 session
-  await runner.sessionService.createSession({
+  const session = await runner.sessionService.createSession({
     appName: runner.appName,
     userId,
     sessionId
@@ -221,7 +258,43 @@ async function main() {
     }
   }
 
-  console.log('\nWorkflow completed.');
+  console.log('\n' + '='.repeat(60));
+  console.log('📊 Workflow Summary');
+  console.log('='.repeat(60));
+  
+  // 获取最新的 session 状态
+  const updatedSession = await runner.sessionService.getSession({
+    appName: runner.appName,
+    userId,
+    sessionId
+  });
+  
+  // 访问结构化数据
+  const approvalResult = updatedSession?.state?.approval_result;
+  
+  if (approvalResult) {
+    console.log('\n✅ Approval Result:');
+    console.log(`   Decision: ${approvalResult.decision}`);
+    console.log(`   Approved: ${approvalResult.approved}`);
+    console.log(`   User Feedback: ${approvalResult.user_feedback}`);
+    console.log(`   Timestamp: ${approvalResult.timestamp}`);
+    
+    // 基于结构化数据的逻辑处理示例
+    if (approvalResult.approved) {
+      console.log('\n🎉 Next Steps:');
+      console.log('   - Start creating slide content');
+      console.log('   - Schedule design review');
+      console.log('   - Set presentation date');
+    } else {
+      console.log('\n🔄 Recommended Actions:');
+      console.log('   - Review user feedback carefully');
+      console.log('   - Revise outline based on concerns');
+      console.log('   - Re-submit for approval');
+    }
+  }
+  
+  console.log('\n' + '='.repeat(60));
+  console.log('Workflow completed.');
 }
 
 main().catch(console.error);
