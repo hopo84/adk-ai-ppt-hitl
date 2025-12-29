@@ -14,28 +14,49 @@ import { OpenRouterLlm } from './openrouter_llm.js';
  */
 const generatePptTool = new FunctionTool({
   name: 'generate_ppt_outline',
-  description: 'Generate a PPT outline based on topic and audience',
+  description: 'IMPORTANT: You MUST call this tool to generate a PPT outline. Do not create the outline yourself.',
   parameters: {
     type: 'object',
     properties: {
-      topic: { type: 'string' },
-      audience: { type: 'string' }
+      topic: { 
+        type: 'string',
+        description: 'The topic of the presentation'
+      },
+      audience: { 
+        type: 'string',
+        description: 'The target audience for the presentation'
+      }
     },
     required: ['topic', 'audience']
   },
-  func: async ({ topic, audience }) => {
-    return {
-      title: topic,
-      slides: [
-        'Introduction',
-        'Problem Statement',
-        'Solution Overview',
-        'Architecture',
-        'Demo',
-        'Conclusion'
-      ],
-      audience
-    };
+  execute: async ({ topic, audience }) => {
+    try {
+      console.log('\n🎯 Generating PPT outline...');
+      console.log(`   Topic: ${topic}`);
+      console.log(`   Audience: ${audience}\n`);
+      
+      const outline = {
+        title: topic,
+        slides: [
+          '1. Introduction - What are AI Agents?',
+          '2. Core Components - Perception, Decision, Action',
+          '3. Agent Types - Reactive, Goal-based, Learning',
+          '4. Architecture Patterns - Layered, Event-driven, Microservices',
+          '5. Implementation Considerations - Technical requirements, Integration',
+          '6. Use Cases - Real-world applications for Product Managers',
+          '7. Best Practices - Design principles, Security, Performance',
+          '8. Next Steps - Roadmap and success metrics'
+        ],
+        audience,
+        created_at: new Date().toISOString()
+      };
+      
+      console.log('✅ Outline generated successfully!');
+      return outline;
+    } catch (error) {
+      console.error('❌ Error in generatePptTool:', error);
+      throw error;
+    }
   }
 });
 
@@ -44,23 +65,46 @@ const generatePptTool = new FunctionTool({
  */
 const humanApprovalTool = new FunctionTool({
   name: 'human_approval',
-  description: 'Ask human to approve or reject the PPT outline',
+  description: 'IMPORTANT: You MUST call this tool to ask human to approve or reject the PPT outline. This is a required step.',
   parameters: {
     type: 'object',
     properties: {
-      outline: { type: 'object' }
+      outline_summary: { 
+        type: 'string',
+        description: 'A brief summary of the outline to show the user'
+      }
     },
-    required: ['outline']
+    required: ['outline_summary']
   },
-  func: async ({ outline }) => {
-    console.log('\nGenerated PPT Outline:');
-    console.log(JSON.stringify(outline, null, 2));
+  execute: async ({ outline_summary }) => {
+    try {
+      console.log('\n' + '='.repeat(60));
+      console.log('📋 PPT Outline Summary:');
+      console.log('='.repeat(60));
+      console.log(outline_summary);
+      console.log('='.repeat(60));
+      console.log('');
 
-    const answer = readlineSync.question('\nApprove this outline? (y/n): ');
-    if (answer.toLowerCase() === 'y') {
-      return { approved: true };
+      const answer = readlineSync.question('👉 Approve this outline? (y/n): ');
+      console.log('');
+      
+      if (answer.toLowerCase() === 'y') {
+        console.log('✅ Outline approved!');
+        return { 
+          approved: true,
+          message: 'User approved the outline'
+        };
+      } else {
+        console.log('❌ Outline rejected.');
+        return { 
+          approved: false,
+          message: 'User rejected the outline'
+        };
+      }
+    } catch (error) {
+      console.error('❌ Error in humanApprovalTool:', error);
+      throw error;
     }
-    return { approved: false };
   }
 });
 
@@ -77,9 +121,14 @@ const pptGeneratorAgent = new LlmAgent({
   name: 'ppt_generator',
   model: openRouterLlm,
   tools: [generatePptTool],
-  instruction: `
-You generate a PPT outline by calling the generate_ppt_outline tool.
-`
+  outputKey: 'ppt_outline',  // 将输出存储到 session state
+  instruction: `You are a PPT outline generator.
+
+CRITICAL: You MUST call the generate_ppt_outline tool - this is mandatory!
+Extract the topic and audience from the user's request and pass them to the tool.
+Do NOT create the outline yourself.
+
+After calling the tool and getting the result, briefly describe what was generated.`
 });
 
 /**
@@ -89,9 +138,16 @@ const approvalAgent = new LlmAgent({
   name: 'human_approval',
   model: openRouterLlm,
   tools: [humanApprovalTool],
-  instruction: `
-Ask the human to approve the generated PPT outline.
-`
+  outputKey: 'approval_result',  // 将审批结果存储到 session state
+  instruction: `You are responsible for getting human approval.
+
+CRITICAL: You MUST call the human_approval tool - this is mandatory!
+
+Look at the conversation history to find the PPT outline that was just generated.
+Create a clear summary of that outline.
+Then call the human_approval tool with that summary.
+
+Do NOT skip this step or respond without calling the tool.`
 });
 
 /**
@@ -100,9 +156,13 @@ Ask the human to approve the generated PPT outline.
 const finalizeAgent = new LlmAgent({
   name: 'finalizer',
   model: openRouterLlm,
-  instruction: `
-If approved, confirm completion. If rejected, explain that revision is needed.
-`
+  instruction: `You are the finalizer.
+
+Look at the conversation history to see if the user approved or rejected the outline.
+- If approved: Congratulate and confirm completion
+- If rejected: Acknowledge the rejection and suggest what could be done next
+
+Keep your response brief and friendly.`
 });
 
 /**

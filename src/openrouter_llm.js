@@ -73,7 +73,7 @@ export class OpenRouterLlm extends BaseLlm {
           // 清理 ID，确保符合格式要求
           toolCallId = toolCallId.replace(/[^a-zA-Z0-9_-]/g, '_');
           
-          console.log('[OpenRouter] Tool response ID:', toolCallId, 'original:', fr.id);
+          // console.log('[OpenRouter] Tool response ID:', toolCallId, 'original:', fr.id);
           
           messages.push({
             role: 'tool',
@@ -87,14 +87,25 @@ export class OpenRouterLlm extends BaseLlm {
     }
 
     // 转换工具为 OpenRouter 格式
-    const tools = Object.values(toolsDict || {}).map(tool => ({
-      type: 'function',
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters: tool.parameters || {}
+    const tools = Object.values(toolsDict || {}).map(tool => {
+      const params = tool.parameters || { type: 'object', properties: {} };
+      // 确保 parameters 符合 JSON Schema 格式
+      if (!params.type) {
+        params.type = 'object';
       }
-    }));
+      if (!params.properties) {
+        params.properties = {};
+      }
+      
+      return {
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description || '',
+          parameters: params
+        }
+      };
+    });
 
     const requestBody = {
       model: this.model,
@@ -105,10 +116,11 @@ export class OpenRouterLlm extends BaseLlm {
       stream: stream
     };
 
-    console.log('[OpenRouter] Sending request to:', 'https://openrouter.ai/api/v1/chat/completions');
-    console.log('[OpenRouter] Model:', this.model);
+    console.log('[OpenRouter] Sending request');
     console.log('[OpenRouter] Tools count:', tools.length);
-    console.log('[OpenRouter] Messages:', JSON.stringify(messages, null, 2).substring(0, 1000));
+    if (tools.length > 0) {
+      console.log('[OpenRouter] Available tools:', tools.map(t => t.function.name).join(', '));
+    }
     
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -121,11 +133,12 @@ export class OpenRouterLlm extends BaseLlm {
       body: JSON.stringify(requestBody)
     });
 
-    console.log('[OpenRouter] Response status:', response.status);
+    // console.log('[OpenRouter] Response status:', response.status);
 
     if (!response.ok) {
       const responseText = await response.text();
-      console.error('[OpenRouter] Error response:', responseText);
+      console.error('[OpenRouter] ❌ Error response (HTTP', response.status, ')');
+      console.error('[OpenRouter] Response text:', responseText.substring(0, 500));
       
       let errorMessage = response.statusText;
       try {
@@ -193,7 +206,7 @@ export class OpenRouterLlm extends BaseLlm {
       }
     } else {
       const responseText = await response.text();
-      console.log('[OpenRouter] Response text:', responseText.substring(0, 500));
+      // console.log('[OpenRouter] Response text:', responseText.substring(0, 500));
       
       let data;
       try {
@@ -209,12 +222,17 @@ export class OpenRouterLlm extends BaseLlm {
 
       if (message?.tool_calls && message.tool_calls.length > 0) {
         // 处理工具调用 - ADK 使用 FunctionCall 格式
-        // 同时需要保存 tool_call id 以便后续响应使用
-        const functionCalls = message.tool_calls.map(tc => ({
-          name: tc.function.name,
-          args: JSON.parse(tc.function.arguments || '{}'),
-          id: tc.id // 保存 OpenRouter 返回的 ID
-        }));
+        console.log('[OpenRouter] Tool calls received:', message.tool_calls.map(tc => tc.function.name).join(', '));
+        
+        const functionCalls = message.tool_calls.map(tc => {
+          const args = JSON.parse(tc.function.arguments || '{}');
+          console.log(`[OpenRouter] Tool: ${tc.function.name}, Args:`, JSON.stringify(args));
+          return {
+            name: tc.function.name,
+            args,
+            id: tc.id // 保存 OpenRouter 返回的 ID
+          };
+        });
 
         yield {
           content: {
@@ -230,6 +248,7 @@ export class OpenRouterLlm extends BaseLlm {
           finishReason: 'STOP'
         };
       } else if (message?.content) {
+        console.log('[OpenRouter] Text response received');
         yield {
           content: {
             role: 'model',
@@ -244,6 +263,8 @@ export class OpenRouterLlm extends BaseLlm {
             totalTokenCount: data.usage.total_tokens
           } : undefined
         };
+      } else {
+        console.log('[OpenRouter] Unknown response format:', JSON.stringify(data).substring(0, 500));
       }
     }
   }
