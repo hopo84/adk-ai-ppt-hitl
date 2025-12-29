@@ -1,0 +1,14 @@
+{
+  "name": "adk-ai-ppt-hitl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@google/adk": "^0.2.0",
+    "dotenv": "^16.4.5",
+    "readline-sync": "^1.4.10"
+  }
+}
