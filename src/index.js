@@ -7,10 +7,11 @@ import {
   InMemoryRunner,
 } from '@google/adk';
 import { OpenRouterLlm } from './openrouter_llm.js';
+import { skillManager } from './skill_manager.js';
 
 /**
- * Tool: Generate PPT outline (mock implementation)
- * In real use, replace with Gemini / LLM API call
+ * Tool: Generate PPT outline (DEPRECATED - Now using Claude Skill)
+ * Kept for reference, but pptGeneratorAgent now uses Skill-based generation
  */
 const generatePptTool = new FunctionTool({
   name: 'generate_ppt_outline',
@@ -129,20 +130,62 @@ const openRouterLlm = new OpenRouterLlm({
 });
 
 /**
- * Agent 1: Generate PPT
+ * Agent 1: Generate PPT - 使用 Claude Skill
  */
+console.log('🚀 [Agent Setup] Initializing pptGeneratorAgent with Claude Skill...');
+// 获取 Skill 指令
+const pptSkillInstruction = skillManager.getSkillInstruction('ppt-generator') || '';
+
+if (!pptSkillInstruction) {
+  console.warn('⚠️  [Agent Setup] No skill instruction available, agent will use default behavior');
+} else {
+  console.log('✅ [Agent Setup] Skill instruction loaded successfully');
+}
+
 const pptGeneratorAgent = new LlmAgent({
   name: 'ppt_generator',
   model: openRouterLlm,
-  tools: [generatePptTool],
+  tools: [],  // 移除工具，使用 Skill 来生成
   outputKey: 'ppt_outline',  // 将输出存储到 session state
-  instruction: `You are a PPT outline generator.
+  instruction: `You are a professional PPT outline generator powered by Claude Skill.
 
-CRITICAL: You MUST call the generate_ppt_outline tool - this is mandatory!
-Extract the topic and audience from the user's request and pass them to the tool.
-Do NOT create the outline yourself.
+🎯 [Skill Active] Using ppt-generator skill for outline generation.
 
-After calling the tool and getting the result, briefly describe what was generated.`
+${pptSkillInstruction}
+
+## Your Task
+
+1. Extract the topic and target audience from the user's request
+2. Generate a comprehensive, well-structured PowerPoint outline following the Skill guidelines
+3. Ensure the outline is tailored to the specific audience
+4. Include all sections mentioned in the Skill (Introduction, Core Concepts, Applications, Implementation, Next Steps)
+5. Provide detailed sub-points for each section
+6. Estimate slide counts where appropriate
+
+## Output Format
+
+Return a structured outline in the following format:
+
+Title: [Topic] - A [Audience] Guide
+
+1. Introduction (2-3 slides)
+   - [Key points]
+   - [Key points]
+
+2. Core Concepts (3-4 slides)
+   - [Key points]
+   - [Key points]
+
+[Continue with remaining sections...]
+
+## Important
+
+- Follow the Skill's quality standards
+- Make it professional and audience-appropriate
+- Ensure logical progression
+- Include actionable content
+
+Generate the outline directly - do not use any tools.`
 });
 
 /**
@@ -241,14 +284,27 @@ async function main() {
   };
 
   console.log('Running workflow...\n');
+  console.log('📋 [Workflow] Available skills:', skillManager.listSkills().join(', ') || 'none');
+  console.log('🎯 [Workflow] pptGeneratorAgent will use skill: ppt-generator\n');
   
   const events = [];
+  let currentAgent = null;
+  
   for await (const event of runner.runAsync({
     userId,
     sessionId,
     newMessage
   })) {
     events.push(event);
+    
+    // 检测 agent 切换
+    if (event.author && event.author !== currentAgent) {
+      currentAgent = event.author;
+      if (currentAgent === 'ppt_generator') {
+        console.log('\n🔧 [Workflow] ppt_generator agent activated - using Claude Skill');
+      }
+    }
+    
     // 打印事件信息
     if (event.content) {
       const textParts = event.content.parts?.filter(p => p.text).map(p => p.text).join('\n');

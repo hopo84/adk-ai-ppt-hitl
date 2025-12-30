@@ -40,10 +40,26 @@ You will be prompted in the terminal to approve or reject the generated PPT outl
 ## Architecture
 
 - **OpenRouter LLM** (`src/openrouter_llm.js`): 自定义 LLM 实现，支持 OpenRouter API
+- **Claude Skill Integration** (`src/skill_manager.js`): Skill 管理器，加载和管理 Claude Skills
 - **Sequential Agents**: 三个顺序执行的 agent，使用结构化数据传递
-  1. `ppt_generator`: 生成 PPT 大纲，结果存储到 `session.state.ppt_outline`
+  1. `ppt_generator`: 使用 Claude Skill 生成 PPT 大纲，结果存储到 `session.state.ppt_outline`
   2. `human_approval`: 人工审批，收集用户反馈，结果存储到 `session.state.approval_result`
   3. `finalizer`: 基于结构化审批数据做出最终决策
+
+### Claude Skill
+
+`pptGeneratorAgent` 现在使用 Claude Skill 来生成 PPT 大纲，而不是传统的工具调用。Skill 定义位于 `skills/ppt-generator-skill.md`，包含：
+
+- **结构化指令**: 如何生成专业的大纲
+- **质量标准**: 确保输出质量
+- **示例格式**: 提供输出模板
+- **最佳实践**: 针对不同受众的调整建议
+
+Skill 的优势：
+- 更灵活的内容生成
+- 更好的上下文理解
+- 可重用的专业知识封装
+- 易于维护和更新
 
 ## Workflow Features
 
